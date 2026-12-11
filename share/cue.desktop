@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cue
+Comment=Voice-aware teleprompter
+Comment[da]=Stemmestyret teleprompter
+Exec=cue %f
+Icon=cue
+Terminal=false
+Categories=Utility;AudioVideo;
+MimeType=text/plain;text/markdown;
+StartupWMClass=cue
