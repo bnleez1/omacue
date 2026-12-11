@@ -34,10 +34,20 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
-    backend.setAccentColor(theme.accent());
-    QObject::connect(&theme, &Theme::changed, &backend, [&theme, &backend] {
+    auto syncThemeColors = [&theme, &backend] {
         backend.setAccentColor(theme.accent());
-    });
+        QColor muted = theme.foreground();
+        muted.setAlphaF(0.42);
+        // Blend muted over background so QTextDocument renders exact dim color.
+        const QColor bg = theme.background();
+        const QColor blended(
+            qRound(muted.red() * 0.42 + bg.red() * 0.58),
+            qRound(muted.green() * 0.42 + bg.green() * 0.58),
+            qRound(muted.blue() * 0.42 + bg.blue() * 0.58));
+        backend.setMutedColor(blended);
+    };
+    syncThemeColors();
+    QObject::connect(&theme, &Theme::changed, &backend, syncThemeColors);
 
     const QStringList args = app.arguments();
     if (args.size() > 1 && !args[1].startsWith('-'))

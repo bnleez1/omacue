@@ -127,6 +127,14 @@ ApplicationWindow {
                 backend.pause()
                 return
             }
+            if (backend.wordTrackingActive) {
+                const targetRect = scriptText.positionToRectangle(backend.currentCharOffset)
+                const targetY = Math.max(0, Math.min(win.maxScroll, targetRect.y))
+                const diff = targetY - prompterFlick.contentY
+                if (Math.abs(diff) > 0.5)
+                    prompterFlick.contentY += diff * Math.min(1.0, frameTime * 7.5)
+                return
+            }
             const spokenHeight = Math.max(1, scriptText.implicitHeight)
             const durationSec = Math.max(1, backend.estimatedSeconds)
             const pxPerSec = spokenHeight / durationSec
@@ -297,21 +305,24 @@ ApplicationWindow {
                                         : Math.max(24, Math.round(prompterFlick.height * win.guideRatio))
                             }
 
-                            Text {
+                            TextEdit {
                                 id: scriptText
                                 objectName: "scriptText"
                                 width: backend.compactMode
                                        ? Math.min(410, Math.max(240, prompterFlick.width - 48))
                                        : Math.max(240, prompterFlick.width * (1 - 2 * win.sideMarginFraction))
                                 anchors.horizontalCenter: parent.horizontalCenter
+                                readOnly: true
+                                selectByMouse: false
+                                activeFocusOnPress: false
                                 text: backend.renderedHtml
-                                textFormat: Text.RichText
-                                wrapMode: Text.Wrap
+                                textFormat: TextEdit.RichText
+                                wrapMode: TextEdit.Wrap
                                 color: theme.foreground
                                 font.pixelSize: backend.compactMode
                                                 ? Math.max(24, Math.round(backend.fontSize * 0.72))
                                                 : backend.fontSize
-                                horizontalAlignment: backend.compactMode ? Text.AlignHCenter : Text.AlignLeft
+                                horizontalAlignment: backend.compactMode ? TextEdit.AlignHCenter : TextEdit.AlignLeft
                             }
 
                             // Bottom spacer lets the final line scroll up to the reading guide.
@@ -533,6 +544,8 @@ ApplicationWindow {
                                                 return qsTr("Steady")
                                             if (!backend.playing)
                                                 return qsTr("Voice")
+                                            if (backend.wordTrackingActive && !backend.sttReady)
+                                                return qsTr("Loading…")
                                             if (backend.speaking && backend.liveWpm > 0)
                                                 return qsTr("%1 WPM").arg(backend.liveWpm.toLocaleString(Qt.locale(), 'f', 0))
                                             return backend.speaking ? qsTr("Speaking") : qsTr("Listening")

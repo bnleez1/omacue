@@ -1,6 +1,10 @@
 #include "voicefollower.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
@@ -64,6 +68,101 @@ void VoiceFollower::setCaptureCommand(const QString &program, const QStringList 
     m_arguments = arguments;
 }
 
+QString VoiceFollower::sttPythonPath() const {
+    return QDir::homePath() + QStringLiteral("/.local/share/cue/stt/venv/bin/python");
+}
+
+QString VoiceFollower::sttModelPath() const {
+    return QDir::homePath() + QStringLiteral("/.local/share/cue/stt/model");
+}
+
+QString VoiceFollower::sttScriptPath() const {
+    const QString installed = QDir::homePath() + QStringLiteral("/.local/share/cue/cue-stt");
+    if (QFileInfo::exists(installed))
+        return installed;
+    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/../share/cue-stt");
+    if (QFileInfo::exists(beside))
+        return QFileInfo(beside).canonicalFilePath();
+    return installed;
+}
+
+bool VoiceFollower::sttAvailable() const {
+    return QFileInfo(sttPythonPath()).isExecutable()
+           && QFileInfo::exists(sttScriptPath())
+           && QFileInfo(sttModelPath()).isDir();
+}
+
+void VoiceFollower::startStt() {
+    stopStt();
+    if (!sttAvailable())
+        return;
+
+    m_sttStdoutBuffer.clear();
+    m_sttProcess = new QProcess(this);
+    connect(m_sttProcess, &QProcess::readyReadStandardOutput, this, &VoiceFollower::handleSttReadyRead);
+    connect(m_sttProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int, QProcess::ExitStatus) {
+        if (m_sttReady) {
+            m_sttReady = false;
+            emit sttReadyChanged();
+        }
+    });
+    m_sttProcess->start(sttPythonPath(), {sttScriptPath(), sttModelPath()}, QIODevice::ReadWrite);
+}
+
+void VoiceFollower::stopStt() {
+    if (m_sttProcess) {
+        m_sttProcess->disconnect(this);
+        if (m_sttProcess->state() != QProcess::NotRunning) {
+            m_sttProcess->closeWriteChannel();
+            if (!m_sttProcess->waitForFinished(150)) {
+                m_sttProcess->terminate();
+                if (!m_sttProcess->waitForFinished(150)) {
+                    m_sttProcess->kill();
+                    m_sttProcess->waitForFinished(150);
+                }
+            }
+        }
+        m_sttProcess->deleteLater();
+        m_sttProcess = nullptr;
+    }
+    m_sttStdoutBuffer.clear();
+    if (m_sttReady) {
+        m_sttReady = false;
+        emit sttReadyChanged();
+    }
+}
+
+void VoiceFollower::handleSttReadyRead() {
+    if (!m_sttProcess)
+        return;
+    m_sttStdoutBuffer.append(m_sttProcess->readAllStandardOutput());
+    while (true) {
+        const qsizetype nl = m_sttStdoutBuffer.indexOf('\n');
+        if (nl < 0)
+            break;
+        const QByteArray line = m_sttStdoutBuffer.left(nl).trimmed();
+        m_sttStdoutBuffer.remove(0, nl + 1);
+        if (line.isEmpty())
+            continue;
+        const QJsonObject obj = QJsonDocument::fromJson(line).object();
+        if (obj.value(QStringLiteral("ready")).toBool()) {
+            if (!m_sttReady) {
+                m_sttReady = true;
+                emit sttReadyChanged();
+            }
+        } else if (obj.contains(QStringLiteral("final"))) {
+            const QString text = obj.value(QStringLiteral("final")).toString();
+            if (!text.isEmpty())
+                emit transcriptReceived(text, true);
+        } else if (obj.contains(QStringLiteral("partial"))) {
+            const QString text = obj.value(QStringLiteral("partial")).toString();
+            if (!text.isEmpty())
+                emit transcriptReceived(text, false);
+        }
+    }
+}
+
 void VoiceFollower::start() {
     if (m_active)
         return;
@@ -105,6 +204,7 @@ void VoiceFollower::start() {
     m_active = true;
     emit activeChanged();
 
+    startStt();
     m_process->start(executable, args, QIODevice::ReadOnly);
     m_noAudioTimer.start();
 }
@@ -112,6 +212,7 @@ void VoiceFollower::start() {
 void VoiceFollower::stop() {
     m_stopping = true;
     m_noAudioTimer.stop();
+    stopStt();
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
@@ -142,6 +243,9 @@ void VoiceFollower::processPcm(const QByteArray &pcm) {
         m_receivedAudio = true;
         m_noAudioTimer.stop();
     }
+
+    if (m_sttProcess && m_sttProcess->state() == QProcess::Running)
+        m_sttProcess->write(pcm);
 
     m_buffer.append(pcm);
     while (m_buffer.size() >= kFrameBytes) {

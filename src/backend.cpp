@@ -77,13 +77,18 @@ Backend::Backend(FilePicker *picker, const QString &settingsPath, QObject *paren
 
     m_script = defaultSampleScript();
     m_savedScript = m_script;
-    m_wordCount = countWords(m_script);
+    m_aligner.setScript(m_script);
     updateRenderedHtml();
 
     connect(m_voiceFollower, &VoiceFollower::speakingChanged, this, &Backend::speakingChanged);
+    connect(m_voiceFollower, &VoiceFollower::sttReadyChanged, this, &Backend::sttReadyChanged);
     connect(m_voiceFollower, &VoiceFollower::audioLevelChanged, this, &Backend::audioLevelChanged);
     connect(m_voiceFollower, &VoiceFollower::scrollFactorChanged, this, &Backend::scrollFactorChanged);
     connect(m_voiceFollower, &VoiceFollower::liveWpmChanged, this, &Backend::liveWpmChanged);
+    connect(m_voiceFollower, &VoiceFollower::transcriptReceived, this, [this](const QString &text, bool isFinal) {
+        if (m_playing && m_voiceFollow)
+            feedTranscript(text, isFinal);
+    });
     connect(m_voiceFollower, &VoiceFollower::sensitivityChanged, this, [this] {
         emit sensitivityChanged();
         saveSettings();
@@ -113,10 +118,19 @@ QString Backend::fileName() const {
     return m_filePath.isEmpty() ? QString() : QFileInfo(m_filePath).fileName();
 }
 
+bool Backend::wordTrackingActive() const {
+    return m_voiceFollow && m_voiceFollower->sttAvailable();
+}
+
+bool Backend::sttReady() const {
+    return m_voiceFollower->sttReady();
+}
+
 int Backend::estimatedSeconds() const {
-    if (m_wordCount <= 0 || m_wpm <= 0)
+    const int words = m_aligner.wordCount();
+    if (words <= 0 || m_wpm <= 0)
         return 0;
-    return std::max(1, static_cast<int>(std::round(static_cast<double>(m_wordCount) * 60.0 / m_wpm)));
+    return std::max(1, static_cast<int>(std::round(static_cast<double>(words) * 60.0 / m_wpm)));
 }
 
 bool Backend::speaking() const {
@@ -155,6 +169,22 @@ void Backend::setAccentColor(const QColor &color) {
     updateRenderedHtml();
 }
 
+void Backend::setMutedColor(const QColor &color) {
+    if (!color.isValid() || m_mutedColor == color)
+        return;
+    m_mutedColor = color;
+    updateRenderedHtml();
+}
+
+void Backend::feedTranscript(const QString &text, bool isFinal) {
+    if (m_aligner.feedTranscript(text, isFinal)) {
+        updateRenderedHtml();
+        emit wordPositionChanged();
+        if (m_aligner.atEnd() && m_playing)
+            pause();
+    }
+}
+
 void Backend::togglePlay() {
     if (m_playing)
         pause();
@@ -181,12 +211,17 @@ void Backend::pause() {
 
 void Backend::reset() {
     pause();
+    m_aligner.reset();
+    updateRenderedHtml();
+    emit wordPositionChanged();
     emit resetRequested();
 }
 
 void Backend::toggleVoiceFollow() {
     m_voiceFollow = !m_voiceFollow;
+    updateRenderedHtml();
     emit voiceFollowChanged();
+    emit wordTrackingChanged();
     emit scrollFactorChanged();
     saveSettings();
     syncVoiceCapture();
@@ -341,9 +376,10 @@ void Backend::setScript(const QString &text) {
         return;
     const bool wasDirty = dirty();
     m_script = text;
-    m_wordCount = countWords(m_script);
+    m_aligner.setScript(m_script);
     updateRenderedHtml();
     emit scriptChanged();
+    emit wordPositionChanged();
     emit estimatedSecondsChanged();
     if (wasDirty != dirty())
         emit dirtyChanged();
@@ -356,10 +392,11 @@ void Backend::newScript() {
     m_script.clear();
     m_savedScript.clear();
     m_filePath.clear();
-    m_wordCount = 0;
+    m_aligner.setScript(m_script);
     clearError();
     updateRenderedHtml();
     emit scriptChanged();
+    emit wordPositionChanged();
     emit estimatedSecondsChanged();
     if (hadPath)
         emit filePathChanged();
@@ -400,11 +437,12 @@ bool Backend::loadFile(const QString &path) {
     m_script = QString::fromUtf8(file.readAll());
     m_savedScript = m_script;
     m_filePath = QFileInfo(path).absoluteFilePath();
-    m_wordCount = countWords(m_script);
+    m_aligner.setScript(m_script);
     clearError();
     updateRenderedHtml();
 
     emit scriptChanged();
+    emit wordPositionChanged();
     emit estimatedSecondsChanged();
     emit filePathChanged();
     if (wasDirty != dirty())
@@ -508,7 +546,8 @@ void Backend::setError(const QString &message) {
 }
 
 void Backend::updateRenderedHtml() {
-    const QString next = renderScriptHtml(m_script, m_accentColor);
+    const QString next = m_aligner.renderHtml(m_accentColor, m_mutedColor,
+                                              m_voiceFollow && m_aligner.currentWordIndex() > 0);
     if (next == m_renderedHtml)
         return;
     m_renderedHtml = next;

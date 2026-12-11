@@ -1,5 +1,7 @@
 #pragma once
 
+#include "scriptaligner.h"
+
 #include <QColor>
 #include <QObject>
 #include <QPoint>
@@ -19,6 +21,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString fileName READ fileName NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY scriptChanged)
+    Q_PROPERTY(int currentWordIndex READ currentWordIndex NOTIFY wordPositionChanged)
+    Q_PROPERTY(int currentCharOffset READ currentCharOffset NOTIFY wordPositionChanged)
+    Q_PROPERTY(bool wordTrackingActive READ wordTrackingActive NOTIFY wordTrackingChanged)
+    Q_PROPERTY(bool sttReady READ sttReady NOTIFY sttReadyChanged)
     Q_PROPERTY(int estimatedSeconds READ estimatedSeconds NOTIFY estimatedSecondsChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     Q_PROPERTY(bool voiceFollow READ voiceFollow NOTIFY voiceFollowChanged)
@@ -47,7 +53,11 @@ public:
     QString filePath() const { return m_filePath; }
     QString fileName() const;
     bool dirty() const { return m_script != m_savedScript; }
-    int wordCount() const { return m_wordCount; }
+    int wordCount() const { return m_aligner.wordCount(); }
+    int currentWordIndex() const { return m_aligner.currentWordIndex(); }
+    int currentCharOffset() const { return m_aligner.currentCharOffset(); }
+    bool wordTrackingActive() const;
+    bool sttReady() const;
     int estimatedSeconds() const;
     bool playing() const { return m_playing; }
     bool voiceFollow() const { return m_voiceFollow; }
@@ -69,6 +79,9 @@ public:
     VoiceFollower *voiceFollower() const { return m_voiceFollower; }
 
     void setAccentColor(const QColor &color);
+    void setMutedColor(const QColor &color);
+
+    Q_INVOKABLE void feedTranscript(const QString &text, bool isFinal);
 
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void play();
@@ -108,6 +121,9 @@ signals:
     void renderedHtmlChanged();
     void filePathChanged();
     void dirtyChanged();
+    void wordPositionChanged();
+    void wordTrackingChanged();
+    void sttReadyChanged();
     void estimatedSecondsChanged();
     void playingChanged();
     void voiceFollowChanged();
@@ -140,17 +156,18 @@ private:
     QProcess *m_sourceProbe = nullptr;
     QString m_settingsPath;
     QColor m_accentColor = QColor(QStringLiteral("#FFD60A"));
+    QColor m_mutedColor = QColor(QStringLiteral("#787878"));
 
     QString m_hyprAddress;
     bool m_savedHyprFloating = false;
     QPoint m_savedHyprPos;
     QSize m_savedHyprSize;
 
+    ScriptAligner m_aligner;
     QString m_script;
     QString m_savedScript;
     QString m_renderedHtml;
     QString m_filePath;
-    int m_wordCount = 0;
 
     bool m_playing = false;
     bool m_micTestActive = false;

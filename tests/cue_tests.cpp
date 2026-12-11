@@ -11,10 +11,12 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QtTest>
 
 #include "backend.h"
 #include "filepicker.h"
+#include "scriptaligner.h"
 #include "theme.h"
 #include "translator.h"
 #include "voicefollower.h"
@@ -216,6 +218,33 @@ private slots:
         QVERIFY(html.contains("<i>italic</i>"));
         QVERIFY(html.contains("[PAUSE]"));
         QVERIFY(html.contains("&lt;tag&gt;"));
+    }
+
+    void scriptAlignerFollowsSpokenWordsAndIgnoresOffScript() {
+        ScriptAligner aligner;
+        aligner.setScript("# Welcome to Cue\n\nPress **Space** to start prompting.\n\n[PAUSE]\n\nKeep your eyes on the lens.");
+        QCOMPARE(aligner.wordCount(), 14);
+        QCOMPARE(aligner.currentWordIndex(), 0);
+
+        // Speaking "welcome to queue" (homophone for Cue) advances past word 2 ("Cue").
+        QVERIFY(aligner.feedTranscript("welcome to queue", false));
+        QCOMPARE(aligner.currentWordIndex(), 3);
+
+        // Off-script speech does not advance the prompt.
+        QVERIFY(!aligner.feedTranscript("welcome to queue wait let me check my notes", false));
+        QCOMPARE(aligner.currentWordIndex(), 3);
+
+        // Speaking the next line advances right past "prompting".
+        QVERIFY(aligner.feedTranscript("press space to start prompting", true));
+        QCOMPARE(aligner.currentWordIndex(), 8);
+
+        // Verify currentCharOffset points to "Keep" in the rendered QTextDocument.
+        QTextDocument doc;
+        doc.setHtml(aligner.renderHtml(QColor("#FFD60A"), QColor("#777777"), true));
+        QCOMPARE(doc.toPlainText().mid(aligner.currentCharOffset(), 4), QString("Keep"));
+
+        aligner.reset();
+        QCOMPARE(aligner.currentWordIndex(), 0);
     }
 
     void voiceFollowerDetectsSpeechAndPauses() {

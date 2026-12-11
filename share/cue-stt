@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Streaming stdin-PCM to JSON-line speech recognizer for Cue (powered by Vosk)."""
+
+import json
+import sys
+import vosk
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        sys.stderr.write("usage: cue-stt <model-dir>\n")
+        return 2
+
+    model_dir = sys.argv[1]
+    vosk.SetLogLevel(-1)
+    model = vosk.Model(model_dir)
+    recognizer = vosk.KaldiRecognizer(model, 16000)
+    recognizer.SetWords(False)
+
+    sys.stdout.write(json.dumps({"ready": True}) + "\n")
+    sys.stdout.flush()
+
+    last_partial = ""
+    stdin = sys.stdin.buffer
+    while True:
+        chunk = stdin.read(3200)
+        if not chunk:
+            break
+        if recognizer.AcceptWaveform(chunk):
+            result = json.loads(recognizer.Result())
+            text = result.get("text", "").strip()
+            last_partial = ""
+            if text:
+                sys.stdout.write(json.dumps({"final": text}) + "\n")
+                sys.stdout.flush()
+        else:
+            partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
+            if partial and partial != last_partial:
+                last_partial = partial
+                sys.stdout.write(json.dumps({"partial": partial}) + "\n")
+                sys.stdout.flush()
+
+    final_result = json.loads(recognizer.FinalResult()).get("text", "").strip()
+    if final_result:
+        sys.stdout.write(json.dumps({"final": final_result}) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

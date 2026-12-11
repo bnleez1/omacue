@@ -21,6 +21,8 @@ public:
 
     bool active() const { return m_active; }
     bool speaking() const { return m_speaking; }
+    bool sttAvailable() const;
+    bool sttReady() const { return m_sttReady; }
     double audioLevel() const { return m_audioLevel; }
     double scrollFactor() const { return m_scrollFactor; }
     int liveWpm() const { return m_liveWpm; }
@@ -43,23 +45,34 @@ public:
 signals:
     void activeChanged();
     void speakingChanged();
+    void sttReadyChanged();
     void audioLevelChanged();
     void scrollFactorChanged();
     void liveWpmChanged();
     void sensitivityChanged();
+    void transcriptReceived(const QString &text, bool isFinal);
     void errorOccurred(const QString &message);
 
 private slots:
     void handleReadyRead();
+    void handleSttReadyRead();
     void handleProcessError(QProcess::ProcessError error);
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
 private:
+    void startStt();
+    void stopStt();
+    QString sttPythonPath() const;
+    QString sttScriptPath() const;
+    QString sttModelPath() const;
     void analyzeFrame(const int16_t *samples, int count);
     void updateLivePaceFromSyllables();
     void resetMetrics();
 
     QProcess *m_process = nullptr;
+    QProcess *m_sttProcess = nullptr;
+    QByteArray m_sttStdoutBuffer;
+    bool m_sttReady = false;
     QTimer m_noAudioTimer;
     bool m_receivedAudio = false;
 
