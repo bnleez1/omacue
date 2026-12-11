@@ -576,7 +576,7 @@ ApplicationWindow {
 
                             Button {
                                 objectName: "micButton"
-                                visible: backend.voiceFollow
+                                visible: !backend.compactMode
                                 text: qsTr("Mic")
                                 flat: true
                                 leftPadding: 10

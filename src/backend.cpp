@@ -356,8 +356,17 @@ void Backend::refreshAudioSources() {
 }
 
 void Backend::setAudioSource(const QString &sourceName) {
-    if (m_voiceFollower->audioSource() == sourceName)
+    if (!m_voiceFollow) {
+        m_voiceFollow = true;
+        updateRenderedHtml();
+        emit voiceFollowChanged();
+        emit wordTrackingChanged();
+        emit scrollFactorChanged();
+    }
+    if (m_voiceFollower->audioSource() == sourceName) {
+        saveSettings();
         return;
+    }
     clearError();
     m_voiceFollower->setAudioSource(sourceName);
     emit audioSourceChanged();
