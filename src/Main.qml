@@ -43,7 +43,7 @@ ApplicationWindow {
     readonly property color mutedColor: Qt.alpha(theme.foreground, 0.62)
     readonly property color dangerColor: theme.colors.red || "#e06c75"
 
-    readonly property real guideRatio: backend.compactMode ? 0.36 : 0.30
+    readonly property real guideRatio: backend.compactMode ? 0.08 : 0.30
     readonly property real sideMarginFraction: backend.marginLevel === 0 ? 0.06
                                               : (backend.marginLevel === 1 ? 0.14 : 0.24)
     readonly property real maxScroll: Math.max(0, prompterFlick.contentHeight - prompterFlick.height)
@@ -102,8 +102,8 @@ ApplicationWindow {
             if (backend.compactMode) {
                 win.savedNormalWidth = win.width
                 win.savedNormalHeight = win.height
-                win.width = 680
-                win.height = 250
+                win.width = 520
+                win.height = 210
             } else {
                 win.width = Math.max(640, win.savedNormalWidth)
                 win.height = Math.max(460, win.savedNormalHeight)
@@ -224,7 +224,10 @@ ApplicationWindow {
                         id: promptHover
                     }
 
-                    readonly property real chromeOpacity: !backend.playing || promptHover.hovered ? 1.0 : 0.28
+                    readonly property bool hideTopChrome: backend.compactMode && backend.playing && !promptHover.hovered
+                    readonly property real chromeOpacity: !backend.playing || promptHover.hovered
+                                                          ? 1.0
+                                                          : (backend.compactMode ? 0.14 : 0.28)
 
                     // Subtle reading guide band across the eye-line.
                     Rectangle {
@@ -233,10 +236,21 @@ ApplicationWindow {
                         visible: backend.showGuide
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        y: Math.round(prompterFlick.y + prompterFlick.height * win.guideRatio - height * 0.12)
-                        height: Math.round(backend.fontSize * 1.65)
+                        y: Math.round(prompterFlick.y + prompterFlick.height * win.guideRatio - height * 0.08)
+                        height: Math.round((backend.compactMode ? Math.max(24, Math.round(backend.fontSize * 0.72)) : backend.fontSize) * 1.65)
                         color: Qt.alpha(theme.accent, theme.light ? 0.14 : 0.11)
                         z: 1
+
+                        // Subtle center lens-alignment marker in compact camera-line mode.
+                        Label {
+                            visible: backend.compactMode
+                            anchors.top: parent.top
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.topMargin: -2
+                            text: "▲"
+                            font.pixelSize: 9
+                            color: Qt.alpha(theme.accent, 0.85)
+                        }
 
                         Rectangle {
                             anchors.left: parent.left
@@ -274,22 +288,26 @@ ApplicationWindow {
                             // Top spacer places line 1 right at the reading guide line.
                             Item {
                                 width: 1
-                                height: Math.max(24, Math.round(prompterFlick.height * win.guideRatio))
+                                height: backend.compactMode
+                                        ? Math.max(8, Math.round(prompterFlick.height * win.guideRatio))
+                                        : Math.max(24, Math.round(prompterFlick.height * win.guideRatio))
                             }
 
                             Text {
                                 id: scriptText
                                 objectName: "scriptText"
-                                width: Math.max(240, prompterFlick.width * (1 - 2 * win.sideMarginFraction))
+                                width: backend.compactMode
+                                       ? Math.min(410, Math.max(240, prompterFlick.width - 48))
+                                       : Math.max(240, prompterFlick.width * (1 - 2 * win.sideMarginFraction))
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: backend.renderedHtml
                                 textFormat: Text.RichText
                                 wrapMode: Text.Wrap
                                 color: theme.foreground
                                 font.pixelSize: backend.compactMode
-                                                ? Math.max(24, Math.round(backend.fontSize * 0.78))
+                                                ? Math.max(24, Math.round(backend.fontSize * 0.72))
                                                 : backend.fontSize
-                                horizontalAlignment: Text.AlignLeft
+                                horizontalAlignment: backend.compactMode ? Text.AlignHCenter : Text.AlignLeft
                             }
 
                             // Bottom spacer lets the final line scroll up to the reading guide.
@@ -335,17 +353,20 @@ ApplicationWindow {
                         }
                     }
 
-                    // Top status bar.
+                    // Top status bar (collapses out of the way in Compact mode while prompting
+                    // so the active line sits flush beneath the webcam).
                     Rectangle {
                         id: topStrip
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        height: backend.compactMode ? 36 : 44
+                        height: promptPage.hideTopChrome ? 0 : (backend.compactMode ? 32 : 44)
+                        clip: true
                         color: "transparent"
-                        opacity: promptPage.chromeOpacity
+                        opacity: promptPage.hideTopChrome ? 0.0 : promptPage.chromeOpacity
                         z: 3
 
+                        Behavior on height { NumberAnimation { duration: 180 } }
                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
                         RowLayout {

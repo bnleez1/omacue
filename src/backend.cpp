@@ -588,8 +588,8 @@ void Backend::applyHyprlandCompactMode(bool compact) {
             if (!m_compactMode)
                 return;
 
-            constexpr int kCompactW = 680;
-            constexpr int kCompactH = 240;
+            constexpr int kCompactW = 520;
+            constexpr int kCompactH = 210;
             int targetX = -1;
             int targetY = -1;
 
@@ -605,7 +605,7 @@ void Backend::applyHyprlandCompactMode(bool compact) {
                         const QJsonArray reserved = mon.value(QStringLiteral("reserved")).toArray();
                         const int topReserved = reserved.size() >= 2 ? reserved[1].toInt(0) : 0;
                         targetX = monX + std::max(0, (logicalW - kCompactW) / 2);
-                        targetY = monY + topReserved + 12;
+                        targetY = monY + topReserved + 2;
                         break;
                     }
                 }
