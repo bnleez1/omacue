@@ -11,11 +11,25 @@ namespace {
 constexpr int kFrameSamples = 320; // 20 ms at 16 kHz
 constexpr int kFrameBytes = kFrameSamples * static_cast<int>(sizeof(int16_t));
 constexpr int kFrameMs = 20;
-constexpr int kHangoverMs = 560;
+constexpr int kHangoverMs = 380;
+constexpr int kMinSyllableGapMs = 110;
+constexpr int kSyllableWindowMs = 2500;
+constexpr double kSyllablesPerWord = 1.55;
+constexpr double kMinSpokenWpm = 60.0;
+constexpr double kMaxSpokenWpm = 260.0;
 
 } // namespace
 
-VoiceFollower::VoiceFollower(QObject *parent) : QObject(parent) {}
+VoiceFollower::VoiceFollower(QObject *parent) : QObject(parent) {
+    m_noAudioTimer.setSingleShot(true);
+    m_noAudioTimer.setInterval(2500);
+    connect(&m_noAudioTimer, &QTimer::timeout, this, [this] {
+        if (m_active && !m_receivedAudio) {
+            stop();
+            emit errorOccurred(tr("No audio received from the selected microphone. Choose another input in Mic settings."));
+        }
+    });
+}
 
 VoiceFollower::~VoiceFollower() {
     stop();
@@ -27,6 +41,22 @@ void VoiceFollower::setSensitivity(double value) {
         return;
     m_sensitivity = clamped;
     emit sensitivityChanged();
+}
+
+void VoiceFollower::setTargetWpm(int wpm) {
+    m_targetWpm = std::clamp(wpm, 60, 260);
+    if (!m_speaking)
+        m_smoothedWpm = static_cast<double>(m_targetWpm);
+}
+
+void VoiceFollower::setAudioSource(const QString &sourceName) {
+    if (m_audioSource == sourceName)
+        return;
+    m_audioSource = sourceName;
+    if (m_active) {
+        stop();
+        start();
+    }
 }
 
 void VoiceFollower::setCaptureCommand(const QString &program, const QStringList &arguments) {
@@ -47,8 +77,19 @@ void VoiceFollower::start() {
     }
 
     m_buffer.clear();
-    m_noiseFloor = 0.004;
+    m_receivedAudio = false;
+    m_prevSample = 0.0;
+    m_prevHighPass = 0.0;
+    m_noiseFloor = 0.002;
+    m_fastEnv = 0.0;
+    m_slowEnv = 0.0;
+    m_peakEnv = 0.0;
+    m_inSyllablePeak = false;
     m_hangoverMs = 0;
+    m_streamMs = 0;
+    m_lastSyllableMs = -1000;
+    m_smoothedWpm = static_cast<double>(m_targetWpm);
+    m_syllableTimesMs.clear();
     m_stopping = false;
 
     m_process = new QProcess(this);
@@ -57,14 +98,20 @@ void VoiceFollower::start() {
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &VoiceFollower::handleProcessFinished);
 
+    QStringList args = m_arguments;
+    if (!m_audioSource.isEmpty() && m_program == QStringLiteral("parec"))
+        args << QStringLiteral("-d") << m_audioSource;
+
     m_active = true;
     emit activeChanged();
 
-    m_process->start(executable, m_arguments, QIODevice::ReadOnly);
+    m_process->start(executable, args, QIODevice::ReadOnly);
+    m_noAudioTimer.start();
 }
 
 void VoiceFollower::stop() {
     m_stopping = true;
+    m_noAudioTimer.stop();
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
@@ -90,6 +137,11 @@ void VoiceFollower::stop() {
 void VoiceFollower::processPcm(const QByteArray &pcm) {
     if (pcm.isEmpty())
         return;
+
+    if (!m_receivedAudio) {
+        m_receivedAudio = true;
+        m_noAudioTimer.stop();
+    }
 
     m_buffer.append(pcm);
     while (m_buffer.size() >= kFrameBytes) {
@@ -127,38 +179,75 @@ void VoiceFollower::handleProcessFinished(int exitCode, QProcess::ExitStatus exi
 }
 
 void VoiceFollower::analyzeFrame(const int16_t *samples, int count) {
+    // Simple 1st-order high-pass (~150 Hz at 16 kHz) rejects desk thumps and rumble.
     double sumSquares = 0.0;
     for (int i = 0; i < count; ++i) {
-        const double normalized = static_cast<double>(samples[i]) / 32768.0;
-        sumSquares += normalized * normalized;
+        const double x = static_cast<double>(samples[i]) / 32768.0;
+        const double hp = 0.94 * (m_prevHighPass + x - m_prevSample);
+        m_prevSample = x;
+        m_prevHighPass = hp;
+        sumSquares += hp * hp;
     }
     const double rms = std::sqrt(sumSquares / static_cast<double>(count));
+    m_streamMs += kFrameMs;
 
-    const double baseThreshold = 0.006 + (1.0 - m_sensitivity) * 0.045;
-    const double threshold = std::max(baseThreshold, m_noiseFloor * 2.2);
+    // Logarithmic sensitivity curve: handles both quiet studio XLR mics and webcams.
+    const double baseThreshold = 0.002 * std::pow(20.0, 1.0 - m_sensitivity);
+    const double threshold = std::max(baseThreshold, m_noiseFloor * 2.4);
 
-    if (rms < threshold * 1.1) {
-        m_noiseFloor = std::clamp(m_noiseFloor * 0.97 + rms * 0.03, 0.001, 0.04);
+    if (rms < threshold * 1.15) {
+        m_noiseFloor = std::clamp(m_noiseFloor * 0.96 + rms * 0.04, 0.0005, 0.03);
     }
 
-    const double targetLevel = std::clamp(rms * 6.5, 0.0, 1.0);
-    const double levelAlpha = targetLevel > m_audioLevel ? 0.45 : 0.20;
+    // Track fast (~40 ms) and slow (~240 ms) speech energy envelopes for syllable onsets.
+    m_fastEnv = m_fastEnv * 0.50 + rms * 0.50;
+    m_slowEnv = m_slowEnv * 0.92 + rms * 0.08;
+
+    const double targetLevel = std::clamp(rms * 10.0, 0.0, 1.0);
+    const double levelAlpha = targetLevel > m_audioLevel ? 0.45 : 0.22;
     const double nextLevel = m_audioLevel + (targetLevel - m_audioLevel) * levelAlpha;
 
     bool nextSpeaking = m_speaking;
     double nextFactor = m_scrollFactor;
+    int nextLiveWpm = m_liveWpm;
 
     if (rms >= threshold) {
         m_hangoverMs = kHangoverMs;
         nextSpeaking = true;
-        nextFactor = std::min(1.0, m_scrollFactor + 0.35);
+
+        // Syllable nucleus detection: rising peak above local slow envelope with dip hysteresis.
+        if (!m_inSyllablePeak && m_fastEnv > std::max(threshold, m_slowEnv * 1.18)
+            && (m_streamMs - m_lastSyllableMs) >= kMinSyllableGapMs) {
+            m_inSyllablePeak = true;
+            m_peakEnv = m_fastEnv;
+            m_lastSyllableMs = m_streamMs;
+            m_syllableTimesMs.append(m_streamMs);
+            updateLivePaceFromSyllables();
+        } else if (m_inSyllablePeak) {
+            if (m_fastEnv > m_peakEnv)
+                m_peakEnv = m_fastEnv;
+            else if (m_fastEnv < m_peakEnv * 0.78)
+                m_inSyllablePeak = false;
+        }
+
+        const double targetPaceFactor = std::clamp(m_smoothedWpm / std::max(60, m_targetWpm), 0.45, 1.85);
+        nextFactor = m_scrollFactor + (targetPaceFactor - m_scrollFactor) * 0.35;
+        nextLiveWpm = static_cast<int>(std::round(m_smoothedWpm));
     } else if (m_hangoverMs > 0) {
         m_hangoverMs = std::max(0, m_hangoverMs - kFrameMs);
+        m_inSyllablePeak = false;
         nextSpeaking = true;
-        nextFactor = std::min(1.0, m_scrollFactor + 0.20);
+        const double targetPaceFactor = std::clamp(m_smoothedWpm / std::max(60, m_targetWpm), 0.45, 1.85);
+        nextFactor = m_scrollFactor + (targetPaceFactor - m_scrollFactor) * 0.20;
+        nextLiveWpm = static_cast<int>(std::round(m_smoothedWpm));
     } else {
+        m_inSyllablePeak = false;
         nextSpeaking = false;
-        nextFactor = std::max(0.0, m_scrollFactor - 0.12);
+        nextFactor = std::max(0.0, m_scrollFactor - 0.14);
+        nextLiveWpm = 0;
+        // Drop stale syllable timestamps after a pause so resuming measures fresh pace.
+        if (!m_syllableTimesMs.isEmpty() && (m_streamMs - m_syllableTimesMs.constLast()) > kSyllableWindowMs)
+            m_syllableTimesMs.clear();
     }
 
     if (std::abs(nextLevel - m_audioLevel) > 0.005) {
@@ -169,15 +258,45 @@ void VoiceFollower::analyzeFrame(const int16_t *samples, int count) {
         m_speaking = nextSpeaking;
         emit speakingChanged();
     }
-    if (std::abs(nextFactor - m_scrollFactor) > 0.005 || (nextFactor == 0.0 && m_scrollFactor != 0.0)
-        || (nextFactor == 1.0 && m_scrollFactor != 1.0)) {
+    if (std::abs(nextFactor - m_scrollFactor) > 0.005 || (nextFactor == 0.0 && m_scrollFactor != 0.0)) {
         m_scrollFactor = nextFactor;
         emit scrollFactorChanged();
     }
+    if (nextLiveWpm != m_liveWpm) {
+        m_liveWpm = nextLiveWpm;
+        emit liveWpmChanged();
+    }
+}
+
+void VoiceFollower::updateLivePaceFromSyllables() {
+    while (m_syllableTimesMs.size() > 1 && (m_streamMs - m_syllableTimesMs.constFirst()) > kSyllableWindowMs)
+        m_syllableTimesMs.removeFirst();
+
+    if (m_syllableTimesMs.size() < 2)
+        return;
+
+    // Average inter-syllable intervals within natural speech bounds (110..850 ms).
+    double intervalSumSec = 0.0;
+    int validIntervals = 0;
+    for (int i = 1; i < m_syllableTimesMs.size(); ++i) {
+        const double dtSec = static_cast<double>(m_syllableTimesMs[i] - m_syllableTimesMs[i - 1]) / 1000.0;
+        if (dtSec >= 0.11 && dtSec <= 0.85) {
+            intervalSumSec += dtSec;
+            ++validIntervals;
+        }
+    }
+    if (validIntervals == 0)
+        return;
+
+    const double meanIntervalSec = intervalSumSec / static_cast<double>(validIntervals);
+    const double syllablesPerSec = 1.0 / meanIntervalSec;
+    const double instantWpm = std::clamp(syllablesPerSec * 60.0 / kSyllablesPerWord, kMinSpokenWpm, kMaxSpokenWpm);
+    m_smoothedWpm = m_smoothedWpm * 0.72 + instantWpm * 0.28;
 }
 
 void VoiceFollower::resetMetrics() {
     m_hangoverMs = 0;
+    m_syllableTimesMs.clear();
     if (m_speaking) {
         m_speaking = false;
         emit speakingChanged();
@@ -189,5 +308,9 @@ void VoiceFollower::resetMetrics() {
     if (m_scrollFactor != 0.0) {
         m_scrollFactor = 0.0;
         emit scrollFactorChanged();
+    }
+    if (m_liveWpm != 0) {
+        m_liveWpm = 0;
+        emit liveWpmChanged();
     }
 }

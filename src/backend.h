@@ -2,7 +2,9 @@
 
 #include <QColor>
 #include <QObject>
+#include <QProcess>
 #include <QString>
+#include <QVariantList>
 
 class FilePicker;
 class VoiceFollower;
@@ -21,12 +23,15 @@ class Backend : public QObject {
     Q_PROPERTY(bool speaking READ speaking NOTIFY speakingChanged)
     Q_PROPERTY(double audioLevel READ audioLevel NOTIFY audioLevelChanged)
     Q_PROPERTY(double scrollFactor READ scrollFactor NOTIFY scrollFactorChanged)
+    Q_PROPERTY(int liveWpm READ liveWpm NOTIFY liveWpmChanged)
     Q_PROPERTY(int wpm READ wpm NOTIFY wpmChanged)
     Q_PROPERTY(int fontSize READ fontSize NOTIFY fontSizeChanged)
     Q_PROPERTY(int marginLevel READ marginLevel NOTIFY marginLevelChanged)
     Q_PROPERTY(bool showGuide READ showGuide NOTIFY showGuideChanged)
     Q_PROPERTY(bool compactMode READ compactMode NOTIFY compactModeChanged)
     Q_PROPERTY(double sensitivity READ sensitivity NOTIFY sensitivityChanged)
+    Q_PROPERTY(QString audioSource READ audioSource NOTIFY audioSourceChanged)
+    Q_PROPERTY(QVariantList audioSources READ audioSources NOTIFY audioSourcesChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged)
 
 public:
@@ -46,12 +51,15 @@ public:
     bool speaking() const;
     double audioLevel() const;
     double scrollFactor() const;
+    int liveWpm() const;
     int wpm() const { return m_wpm; }
     int fontSize() const { return m_fontSize; }
     int marginLevel() const { return m_marginLevel; }
     bool showGuide() const { return m_showGuide; }
     bool compactMode() const { return m_compactMode; }
     double sensitivity() const;
+    QString audioSource() const;
+    QVariantList audioSources() const { return m_audioSources; }
     QString errorMessage() const { return m_errorMessage; }
 
     VoiceFollower *voiceFollower() const { return m_voiceFollower; }
@@ -74,6 +82,10 @@ public:
     Q_INVOKABLE void decreaseFontSize();
     Q_INVOKABLE void increaseSensitivity();
     Q_INVOKABLE void decreaseSensitivity();
+    Q_INVOKABLE void setSensitivity(double value);
+    Q_INVOKABLE void refreshAudioSources();
+    Q_INVOKABLE void setAudioSource(const QString &sourceName);
+    Q_INVOKABLE void setMicTestActive(bool active);
 
     Q_INVOKABLE void setScript(const QString &text);
     Q_INVOKABLE void newScript();
@@ -98,12 +110,15 @@ signals:
     void speakingChanged();
     void audioLevelChanged();
     void scrollFactorChanged();
+    void liveWpmChanged();
     void wpmChanged();
     void fontSizeChanged();
     void marginLevelChanged();
     void showGuideChanged();
     void compactModeChanged();
     void sensitivityChanged();
+    void audioSourceChanged();
+    void audioSourcesChanged();
     void errorMessageChanged();
     void resetRequested();
 
@@ -116,6 +131,7 @@ private:
 
     FilePicker *m_picker = nullptr;
     VoiceFollower *m_voiceFollower = nullptr;
+    QProcess *m_sourceProbe = nullptr;
     QString m_settingsPath;
     QColor m_accentColor = QColor(QStringLiteral("#FFD60A"));
 
@@ -126,11 +142,13 @@ private:
     int m_wordCount = 0;
 
     bool m_playing = false;
+    bool m_micTestActive = false;
     bool m_voiceFollow = true;
     int m_wpm = 140;
     int m_fontSize = 42;
     int m_marginLevel = 1;
     bool m_showGuide = true;
     bool m_compactMode = false;
+    QVariantList m_audioSources;
     QString m_errorMessage;
 };

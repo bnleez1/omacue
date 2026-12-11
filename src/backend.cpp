@@ -8,6 +8,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
+#include <QVariantMap>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -66,6 +68,7 @@ Backend::Backend(FilePicker *picker, const QString &settingsPath, QObject *paren
         m_picker->setParent(this);
 
     loadSettings();
+    m_voiceFollower->setTargetWpm(m_wpm);
 
     m_script = defaultSampleScript();
     m_savedScript = m_script;
@@ -75,6 +78,7 @@ Backend::Backend(FilePicker *picker, const QString &settingsPath, QObject *paren
     connect(m_voiceFollower, &VoiceFollower::speakingChanged, this, &Backend::speakingChanged);
     connect(m_voiceFollower, &VoiceFollower::audioLevelChanged, this, &Backend::audioLevelChanged);
     connect(m_voiceFollower, &VoiceFollower::scrollFactorChanged, this, &Backend::scrollFactorChanged);
+    connect(m_voiceFollower, &VoiceFollower::liveWpmChanged, this, &Backend::liveWpmChanged);
     connect(m_voiceFollower, &VoiceFollower::sensitivityChanged, this, [this] {
         emit sensitivityChanged();
         saveSettings();
@@ -122,8 +126,16 @@ double Backend::scrollFactor() const {
     return m_voiceFollow ? m_voiceFollower->scrollFactor() : 1.0;
 }
 
+int Backend::liveWpm() const {
+    return m_voiceFollow ? m_voiceFollower->liveWpm() : 0;
+}
+
 double Backend::sensitivity() const {
     return m_voiceFollower->sensitivity();
+}
+
+QString Backend::audioSource() const {
+    return m_voiceFollower->audioSource();
 }
 
 void Backend::setAccentColor(const QColor &color) {
@@ -192,6 +204,7 @@ void Backend::increaseWpm() {
     if (next == m_wpm)
         return;
     m_wpm = next;
+    m_voiceFollower->setTargetWpm(m_wpm);
     emit wpmChanged();
     emit estimatedSecondsChanged();
     saveSettings();
@@ -202,6 +215,7 @@ void Backend::decreaseWpm() {
     if (next == m_wpm)
         return;
     m_wpm = next;
+    m_voiceFollower->setTargetWpm(m_wpm);
     emit wpmChanged();
     emit estimatedSecondsChanged();
     saveSettings();
@@ -231,6 +245,84 @@ void Backend::increaseSensitivity() {
 
 void Backend::decreaseSensitivity() {
     m_voiceFollower->setSensitivity(m_voiceFollower->sensitivity() - 0.1);
+}
+
+void Backend::setSensitivity(double value) {
+    m_voiceFollower->setSensitivity(value);
+}
+
+void Backend::refreshAudioSources() {
+    const QString pactl = QStandardPaths::findExecutable(QStringLiteral("pactl"));
+    if (pactl.isEmpty())
+        return;
+
+    if (m_sourceProbe) {
+        m_sourceProbe->disconnect(this);
+        if (m_sourceProbe->state() != QProcess::NotRunning)
+            m_sourceProbe->kill();
+        m_sourceProbe->deleteLater();
+        m_sourceProbe = nullptr;
+    }
+
+    m_sourceProbe = new QProcess(this);
+    connect(m_sourceProbe, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+        if (!m_sourceProbe)
+            return;
+        const QString output = QString::fromUtf8(m_sourceProbe->readAllStandardOutput());
+        m_sourceProbe->deleteLater();
+        m_sourceProbe = nullptr;
+        if (exitStatus != QProcess::NormalExit || exitCode != 0)
+            return;
+
+        QVariantList sources;
+        QString currentName;
+        QString currentDesc;
+        auto flushEntry = [&] {
+            if (!currentName.isEmpty() && !currentName.endsWith(QStringLiteral(".monitor"))) {
+                QVariantMap entry;
+                entry.insert(QStringLiteral("name"), currentName);
+                entry.insert(QStringLiteral("description"),
+                             currentDesc.isEmpty() ? currentName : currentDesc);
+                sources.append(entry);
+            }
+            currentName.clear();
+            currentDesc.clear();
+        };
+
+        for (const QString &line : output.split('\n')) {
+            const QString trimmed = line.trimmed();
+            if (trimmed.startsWith(QStringLiteral("Source #"))) {
+                flushEntry();
+            } else if (trimmed.startsWith(QStringLiteral("Name:"))) {
+                currentName = trimmed.mid(5).trimmed();
+            } else if (trimmed.startsWith(QStringLiteral("Description:"))) {
+                currentDesc = trimmed.mid(12).trimmed();
+            }
+        }
+        flushEntry();
+
+        m_audioSources = sources;
+        emit audioSourcesChanged();
+    });
+
+    m_sourceProbe->start(pactl, {QStringLiteral("list"), QStringLiteral("sources")}, QIODevice::ReadOnly);
+}
+
+void Backend::setAudioSource(const QString &sourceName) {
+    if (m_voiceFollower->audioSource() == sourceName)
+        return;
+    clearError();
+    m_voiceFollower->setAudioSource(sourceName);
+    emit audioSourceChanged();
+    saveSettings();
+}
+
+void Backend::setMicTestActive(bool active) {
+    if (m_micTestActive == active)
+        return;
+    m_micTestActive = active;
+    syncVoiceCapture();
 }
 
 void Backend::setScript(const QString &text) {
@@ -413,7 +505,7 @@ void Backend::updateRenderedHtml() {
 }
 
 void Backend::syncVoiceCapture() {
-    if (m_playing && m_voiceFollow)
+    if ((m_playing && m_voiceFollow) || m_micTestActive)
         m_voiceFollower->start();
     else
         m_voiceFollower->stop();
@@ -428,7 +520,8 @@ void Backend::loadSettings() {
     m_marginLevel = std::clamp(settings->value(QStringLiteral("marginLevel"), m_marginLevel).toInt(), 0, 2);
     m_voiceFollow = settings->value(QStringLiteral("voiceFollow"), m_voiceFollow).toBool();
     m_showGuide = settings->value(QStringLiteral("showGuide"), m_showGuide).toBool();
-    m_voiceFollower->setSensitivity(settings->value(QStringLiteral("sensitivity"), 0.5).toDouble());
+    m_voiceFollower->setSensitivity(settings->value(QStringLiteral("sensitivity"), 0.65).toDouble());
+    m_voiceFollower->setAudioSource(settings->value(QStringLiteral("audioSource"), QString()).toString());
 }
 
 void Backend::saveSettings() const {
@@ -441,4 +534,5 @@ void Backend::saveSettings() const {
     settings->setValue(QStringLiteral("voiceFollow"), m_voiceFollow);
     settings->setValue(QStringLiteral("showGuide"), m_showGuide);
     settings->setValue(QStringLiteral("sensitivity"), m_voiceFollower->sensitivity());
+    settings->setValue(QStringLiteral("audioSource"), m_voiceFollower->audioSource());
 }

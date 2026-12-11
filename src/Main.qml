@@ -37,7 +37,7 @@ ApplicationWindow {
     property int savedNormalWidth: 960
     property int savedNormalHeight: 680
 
-    readonly property bool typing: win.mode === 1 || unsavedDialog.opened || help.opened
+    readonly property bool typing: win.mode === 1 || unsavedDialog.opened || help.opened || micPopup.opened
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
     readonly property color borderColor: theme.colors.selection || theme.foreground
     readonly property color mutedColor: Qt.alpha(theme.foreground, 0.62)
@@ -140,6 +140,7 @@ ApplicationWindow {
     Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: backend.togglePlay() }
     Shortcut { sequence: "R"; enabled: !win.typing; onActivated: backend.reset() }
     Shortcut { sequence: "V"; enabled: !win.typing; onActivated: backend.toggleVoiceFollow() }
+    Shortcut { sequence: "I"; enabled: !win.typing; onActivated: micPopup.opened ? micPopup.close() : micPopup.open() }
     Shortcut { sequence: "C"; enabled: !win.typing; onActivated: backend.toggleCompactMode() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: backend.toggleGuide() }
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: backend.cycleMargins() }
@@ -501,11 +502,16 @@ ApplicationWindow {
 
                                     Label {
                                         objectName: "voiceLabel"
-                                        text: !backend.voiceFollow
-                                              ? qsTr("Steady")
-                                              : (backend.playing
-                                                 ? (backend.speaking ? qsTr("Speaking") : qsTr("Listening"))
-                                                 : qsTr("Voice"))
+                                        text: {
+                                            const _ = translator.language
+                                            if (!backend.voiceFollow)
+                                                return qsTr("Steady")
+                                            if (!backend.playing)
+                                                return qsTr("Voice")
+                                            if (backend.speaking && backend.liveWpm > 0)
+                                                return qsTr("%1 WPM").arg(backend.liveWpm.toLocaleString(Qt.locale(), 'f', 0))
+                                            return backend.speaking ? qsTr("Speaking") : qsTr("Listening")
+                                        }
                                         font.pixelSize: 13
                                         color: backend.voiceFollow ? theme.foreground : win.mutedColor
                                     }
@@ -528,6 +534,18 @@ ApplicationWindow {
                                         }
                                     }
                                 }
+                            }
+
+                            Button {
+                                objectName: "micButton"
+                                visible: backend.voiceFollow
+                                text: qsTr("Mic")
+                                flat: true
+                                leftPadding: 10
+                                rightPadding: 10
+                                Material.roundedScale: theme.radius
+                                focusPolicy: Qt.NoFocus
+                                onClicked: micPopup.opened ? micPopup.close() : micPopup.open()
                             }
 
                             Item { Layout.fillWidth: true }
@@ -817,6 +835,184 @@ ApplicationWindow {
         }
     }
 
+    // Microphone input & sensitivity popup.
+    Popup {
+        id: micPopup
+        objectName: "micPopup"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 24
+        background: Rectangle {
+            color: theme.background
+            border.color: win.borderColor
+            radius: theme.radius
+        }
+        onOpened: {
+            backend.refreshAudioSources()
+            backend.setMicTestActive(true)
+        }
+        onClosed: backend.setMicTestActive(false)
+
+        ColumnLayout {
+            implicitWidth: 380
+            spacing: 14
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                text: qsTr("Microphone & pace")
+                font.pixelSize: 16
+                font.bold: true
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Cue advances at your spoken pace and pauses whenever you stop talking.")
+                color: win.mutedColor
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+            }
+
+            // Live audio level test bar.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: 10
+                    Layout.preferredHeight: 10
+                    radius: 5
+                    color: backend.speaking ? theme.accent : win.mutedColor
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 8
+                    radius: Math.min(4, theme.radius)
+                    color: Qt.alpha(win.borderColor, 0.35)
+
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        width: parent.width * Math.min(1.0, backend.audioLevel)
+                        radius: parent.radius
+                        color: backend.speaking ? theme.accent : win.mutedColor
+                    }
+                }
+
+                Label {
+                    text: backend.speaking
+                          ? (backend.liveWpm > 0
+                             ? qsTr("%1 WPM").arg(backend.liveWpm.toLocaleString(Qt.locale(), 'f', 0))
+                             : qsTr("Speaking"))
+                          : qsTr("Quiet")
+                    font.pixelSize: 12
+                    color: backend.speaking ? theme.accent : win.mutedColor
+                    Layout.minimumWidth: 64
+                    horizontalAlignment: Text.AlignRight
+                }
+            }
+
+            // Sensitivity slider.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Label {
+                    text: qsTr("Voice sensitivity")
+                    font.pixelSize: 13
+                    color: win.mutedColor
+                }
+
+                Slider {
+                    Layout.fillWidth: true
+                    from: 0.1
+                    to: 0.9
+                    stepSize: 0.05
+                    value: backend.sensitivity
+                    onMoved: backend.setSensitivity(value)
+                }
+            }
+
+            // Audio input source list.
+            Label {
+                text: qsTr("Input device")
+                font.pixelSize: 13
+                color: win.mutedColor
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    radius: Math.min(4, theme.radius)
+                    color: backend.audioSource === "" ? Qt.alpha(theme.accent, 0.2) : "transparent"
+                    border.width: backend.audioSource === "" ? 1 : 0
+                    border.color: theme.accent
+
+                    Label {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Default microphone")
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: backend.setAudioSource("")
+                    }
+                }
+
+                Repeater {
+                    model: backend.audioSources
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        radius: Math.min(4, theme.radius)
+                        color: backend.audioSource === modelData.name ? Qt.alpha(theme.accent, 0.2) : "transparent"
+                        border.width: backend.audioSource === modelData.name ? 1 : 0
+                        border.color: theme.accent
+
+                        Label {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: Text.AlignVCenter
+                            text: modelData.description
+                            elide: Text.ElideRight
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: backend.setAudioSource(modelData.name)
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Done")
+                    flat: true
+                    Material.roundedScale: theme.radius
+                    onClicked: micPopup.close()
+                }
+            }
+        }
+    }
+
     // Shortcuts overlay.
     Popup {
         id: help
@@ -847,6 +1043,7 @@ ApplicationWindow {
                 model: [
                     { keys: "Space", action: qsTr("Start or pause prompting") },
                     { keys: "V", action: qsTr("Toggle voice-follow or steady scroll") },
+                    { keys: "I", action: qsTr("Choose microphone and sensitivity") },
                     { keys: "R", action: qsTr("Reset script to the top") },
                     { keys: "+ / −", action: qsTr("Adjust speaking pace (WPM)") },
                     { keys: "[ / ]", action: qsTr("Decrease or increase text size") },

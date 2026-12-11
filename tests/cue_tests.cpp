@@ -220,29 +220,56 @@ private slots:
 
     void voiceFollowerDetectsSpeechAndPauses() {
         VoiceFollower vf;
+        vf.setTargetWpm(140);
         QVERIFY(!vf.speaking());
         QCOMPARE(vf.scrollFactor(), 0.0);
 
         // Silence keeps scrolling paused.
-        vf.processPcm(makePcmFrames(10, 0.001));
+        vf.processPcm(makePcmFrames(10, 0.0005));
         QVERIFY(!vf.speaking());
         QCOMPARE(vf.scrollFactor(), 0.0);
 
-        // Spoken audio activates speech and ramps scrollFactor up to 1.0.
-        vf.processPcm(makePcmFrames(6, 0.20));
+        // Spoken audio activates speech and advances scrollFactor.
+        vf.processPcm(makePcmFrames(8, 0.20));
         QVERIFY(vf.speaking());
         QVERIFY(vf.audioLevel() > 0.2);
-        QCOMPARE(vf.scrollFactor(), 1.0);
+        QVERIFY(vf.scrollFactor() > 0.7);
+        QVERIFY(vf.liveWpm() > 0);
 
-        // Short inter-word pause (< 560 ms hangover) keeps scrolling smoothly.
-        vf.processPcm(makePcmFrames(10, 0.001));
+        // Short inter-word pause (< 380 ms hangover) keeps scrolling smoothly.
+        vf.processPcm(makePcmFrames(8, 0.0005));
         QVERIFY(vf.speaking());
-        QCOMPARE(vf.scrollFactor(), 1.0);
+        QVERIFY(vf.scrollFactor() > 0.7);
 
         // Longer pause exhausts hangover and eases scrollFactor back to 0.
-        vf.processPcm(makePcmFrames(40, 0.001));
+        vf.processPcm(makePcmFrames(35, 0.0005));
         QVERIFY(!vf.speaking());
         QCOMPARE(vf.scrollFactor(), 0.0);
+        QCOMPARE(vf.liveWpm(), 0);
+    }
+
+    void voiceFollowerAdaptsToSpokenPace() {
+        auto runSyllableTrain = [](int syllablePeriodFrames) {
+            VoiceFollower vf;
+            vf.setTargetWpm(140);
+            // 10 syllables: 4 voiced frames (80 ms) followed by quiet dip frames.
+            for (int s = 0; s < 10; ++s) {
+                vf.processPcm(makePcmFrames(4, 0.18));
+                vf.processPcm(makePcmFrames(std::max(2, syllablePeriodFrames - 4), 0.001));
+            }
+            vf.processPcm(makePcmFrames(4, 0.18));
+            return std::pair<int, double>{vf.liveWpm(), vf.scrollFactor()};
+        };
+
+        // Slow speech: ~2.2 syllables/sec (22 frames = 440 ms per syllable)
+        const auto [slowWpm, slowFactor] = runSyllableTrain(22);
+        // Fast speech: ~5.5 syllables/sec (9 frames = 180 ms per syllable)
+        const auto [fastWpm, fastFactor] = runSyllableTrain(9);
+
+        QVERIFY2(fastWpm > slowWpm + 30,
+                 qPrintable(QString("Expected fastWpm (%1) > slowWpm (%2) + 30").arg(fastWpm).arg(slowWpm)));
+        QVERIFY2(fastFactor > slowFactor + 0.25,
+                 qPrintable(QString("Expected fastFactor (%1) > slowFactor (%2) + 0.25").arg(fastFactor).arg(slowFactor)));
     }
 
     void voiceFollowerReportsMissingTool() {
