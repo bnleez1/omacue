@@ -201,7 +201,7 @@ QByteArray makePcmFrames(int frameCount, double amplitude) {
     return pcm;
 }
 
-class CueTests : public QObject {
+class OmaCueTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -647,5 +647,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(CueTests)
-#include "cue_tests.moc"
+QTEST_MAIN(OmaCueTests)
+#include "omacue_tests.moc"

@@ -1,4 +1,4 @@
-// cue — voice-aware teleprompter for Omarchy.
+// omacue — voice-aware teleprompter for Omarchy.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -16,14 +16,14 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("cue");
+    app.setApplicationName("omacue");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to cue.desktop, so the compositor (Wayland app_id)
+    // Matches the window to omacue.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("cue");
-    app.setWindowIcon(QIcon::fromTheme("cue", QIcon(":/cue.svg")));
+    app.setDesktopFileName("omacue");
+    app.setWindowIcon(QIcon::fromTheme("omacue", QIcon(":/omacue.svg")));
 
     QQuickStyle::setStyle("Material");
 

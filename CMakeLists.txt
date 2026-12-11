@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(cue LANGUAGES CXX)
+project(omacue LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,29 +13,29 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 D
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
-file(GLOB cue_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
-list(REMOVE_ITEM cue_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
-add_library(cue_core STATIC ${cue_sources})
-target_include_directories(cue_core PUBLIC src)
-target_link_libraries(cue_core PUBLIC
+file(GLOB omacue_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(REMOVE_ITEM omacue_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+add_library(omacue_core STATIC ${omacue_sources})
+target_include_directories(omacue_core PUBLIC src)
+target_link_libraries(omacue_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
-target_compile_options(cue_core PUBLIC -Wall -Wextra)
+target_compile_options(omacue_core PUBLIC -Wall -Wextra)
 
-add_executable(cue src/main.cpp src/resources.qrc)
-target_link_libraries(cue PRIVATE cue_core)
+add_executable(omacue src/main.cpp src/resources.qrc)
+target_link_libraries(omacue PRIVATE omacue_core)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
-add_executable(cue_tests tests/cue_tests.cpp src/resources.qrc)
-target_link_libraries(cue_tests PRIVATE cue_core Qt6::Test)
-add_test(NAME cue_tests COMMAND cue_tests)
-set_tests_properties(cue_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+add_executable(omacue_tests tests/omacue_tests.cpp src/resources.qrc)
+target_link_libraries(omacue_tests PRIVATE omacue_core Qt6::Test)
+add_test(NAME omacue_tests COMMAND omacue_tests)
+set_tests_properties(omacue_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
-install(TARGETS cue RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES share/cue.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES share/cue.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(PROGRAMS share/cue-stt DESTINATION ${CMAKE_INSTALL_DATADIR}/cue)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/cue)
+install(TARGETS omacue RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES share/omacue.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES share/omacue.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(PROGRAMS share/omacue-stt DESTINATION ${CMAKE_INSTALL_DATADIR}/omacue)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/omacue)

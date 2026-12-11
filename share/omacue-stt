@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Streaming stdin-PCM to JSON-line speech recognizer for Cue (powered by Vosk)."""
+"""Streaming stdin-PCM to JSON-line speech recognizer for OmaCue (powered by Vosk)."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ import vosk
 
 def main() -> int:
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: cue-stt <model-dir>\n")
+        sys.stderr.write("usage: omacue-stt <model-dir>\n")
         return 2
 
     model_dir = sys.argv[1]

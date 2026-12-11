@@ -69,18 +69,21 @@ void VoiceFollower::setCaptureCommand(const QString &program, const QStringList 
 }
 
 QString VoiceFollower::sttPythonPath() const {
-    return QDir::homePath() + QStringLiteral("/.local/share/cue/stt/venv/bin/python");
+    return QDir::homePath() + QStringLiteral("/.local/share/omacue/stt/venv/bin/python");
 }
 
 QString VoiceFollower::sttModelPath() const {
-    return QDir::homePath() + QStringLiteral("/.local/share/cue/stt/model");
+    return QDir::homePath() + QStringLiteral("/.local/share/omacue/stt/model");
 }
 
 QString VoiceFollower::sttScriptPath() const {
-    const QString installed = QDir::homePath() + QStringLiteral("/.local/share/cue/cue-stt");
+    const QString installed = QDir::homePath() + QStringLiteral("/.local/share/omacue/omacue-stt");
     if (QFileInfo::exists(installed))
         return installed;
-    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/../share/cue-stt");
+    const QString systemInstalled = QStringLiteral("/usr/share/omacue/omacue-stt");
+    if (QFileInfo::exists(systemInstalled))
+        return systemInstalled;
+    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/../share/omacue-stt");
     if (QFileInfo::exists(beside))
         return QFileInfo(beside).canonicalFilePath();
     return installed;

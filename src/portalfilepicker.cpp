@@ -62,7 +62,7 @@ void PortalFilePicker::startRequest(Mode mode, const QString &method, const QStr
         return;
     }
 
-    const QString token = QStringLiteral("cue_%1").arg(QUuid::createUuid().toString(QUuid::Id128));
+    const QString token = QStringLiteral("omacue_%1").arg(QUuid::createUuid().toString(QUuid::Id128));
     m_mode = mode;
     m_requestPath = expectedRequestPath(bus, token);
 

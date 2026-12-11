@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Installs the optional offline Vosk speech-to-text runtime and small English
+# streaming model (~40 MB) into ~/.local/share/omacue/stt for word-by-word
+# voice-synced prompting.
+
+STT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/omacue/stt"
+MODEL_URL="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+MODEL_NAME="vosk-model-small-en-us-0.15"
+
+mkdir -p "$STT_DIR"
+
+if [ ! -x "$STT_DIR/venv/bin/python" ]; then
+  echo "Creating Python virtual environment in $STT_DIR/venv..."
+  if command -v uv >/dev/null 2>&1; then
+    uv venv "$STT_DIR/venv" --python python3
+    uv pip install --python "$STT_DIR/venv/bin/python" vosk
+  else
+    python3 -m venv "$STT_DIR/venv"
+    "$STT_DIR/venv/bin/pip" install --upgrade pip vosk
+  fi
+fi
+
+if [ ! -d "$STT_DIR/model" ]; then
+  echo "Downloading Vosk small English streaming model (~40 MB)..."
+  tmpzip="$(mktemp)"
+  trap 'rm -f "$tmpzip"' EXIT
+  curl -fSL -o "$tmpzip" "$MODEL_URL"
+  unzip -q -o "$tmpzip" -d "$STT_DIR"
+  mv -f "$STT_DIR/$MODEL_NAME" "$STT_DIR/model"
+fi
+
+echo "OmaCue offline speech-to-text is ready in $STT_DIR."

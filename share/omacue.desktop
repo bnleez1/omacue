@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Cue
+Name=OmaCue
 Comment=Voice-aware teleprompter
 Comment[da]=Stemmestyret teleprompter
-Exec=cue %f
-Icon=cue
+Exec=omacue %f
+Icon=omacue
 Terminal=false
 Categories=Utility;AudioVideo;
 MimeType=text/plain;text/markdown;
-StartupWMClass=cue
+StartupWMClass=omacue

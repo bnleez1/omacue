@@ -9,7 +9,7 @@
   "Could not connect to the desktop session bus.": "Kunne ikke oprette forbindelse til skrivebordets sessionsbus.",
   "Could not open %1: %2": "Kunne ikke åbne %1: %2",
   "Could not save %1: %2": "Kunne ikke gemme %1: %2",
-  "Cue advances at your spoken pace and pauses whenever you stop talking.": "Cue følger dit taletempo og holder pause, når du stopper med at tale.",
+  "OmaCue advances at your spoken pace and pauses whenever you stop talking.": "OmaCue følger dit taletempo og holder pause, når du stopper med at tale.",
   "Cycle reading margins": "Skift læsemarginer",
   "Decrease or increase text size": "Mindsk eller øg tekststørrelsen",
   "Default microphone": "Standardmikrofon",

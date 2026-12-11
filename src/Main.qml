@@ -11,8 +11,8 @@ ApplicationWindow {
     minimumHeight: 180
     visible: true
     title: backend.fileName.length > 0
-           ? (backend.dirty ? backend.fileName + " • Cue" : backend.fileName + " — Cue")
-           : (backend.dirty ? qsTr("Untitled") + " • Cue" : "Cue")
+           ? (backend.dirty ? backend.fileName + " • OmaCue" : backend.fileName + " — OmaCue")
+           : (backend.dirty ? qsTr("Untitled") + " • OmaCue" : "OmaCue")
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -906,7 +906,7 @@ ApplicationWindow {
 
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Cue advances at your spoken pace and pauses whenever you stop talking.")
+                text: qsTr("OmaCue advances at your spoken pace and pauses whenever you stop talking.")
                 color: win.mutedColor
                 font.pixelSize: 13
                 wrapMode: Text.Wrap

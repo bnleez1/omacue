@@ -31,19 +31,19 @@ constexpr int kFontSizeStep = 4;
 
 QString defaultSampleScript() {
     return QStringLiteral(
-        "# Welcome to Cue\n"
+        "# Welcome to OmaCue\n"
         "\n"
-        "Press Space to start prompting. With Voice Follow enabled, Cue listens to your microphone and scrolls smoothly as you speak — then pauses automatically when you pause.\n"
+        "Press Space to start prompting. With Voice Follow enabled, OmaCue listens to your microphone and advances word by word as you speak — then pauses automatically when you pause.\n"
         "\n"
         "[PAUSE — TAKE A BREATH]\n"
         "\n"
         "## Keep your eyes on the lens\n"
         "\n"
-        "Press C to switch into compact webcam mode and place this window right beneath your camera. Use the reading guide line to keep your gaze steady and natural.\n"
+        "Press C to switch into compact camera-line mode and snap this window right beneath your webcam. Use the reading guide line to keep your gaze steady and natural.\n"
         "\n"
         "## Quick controls\n"
         "\n"
-        "Use + and - to tune your target pace, E to edit this script, O to open a Markdown or text file, and ? anytime to see every keyboard shortcut.\n");
+        "Use + and - to tune your target pace, I to choose your microphone, E to edit this script, O to open a Markdown or text file, and ? anytime to see every keyboard shortcut.\n");
 }
 
 QString formatInlineMarkdown(const QString &escapedLine, const QString &accentHex) {
@@ -697,7 +697,7 @@ void Backend::runHyprctlAsync(const QStringList &args) {
 
 void Backend::loadSettings() {
     std::unique_ptr<QSettings> settings = m_settingsPath.isEmpty()
-                                              ? std::make_unique<QSettings>(QStringLiteral("omarchy"), QStringLiteral("cue"))
+                                              ? std::make_unique<QSettings>(QStringLiteral("omarchy"), QStringLiteral("omacue"))
                                               : std::make_unique<QSettings>(m_settingsPath, QSettings::IniFormat);
     m_wpm = std::clamp(settings->value(QStringLiteral("wpm"), m_wpm).toInt(), kMinWpm, kMaxWpm);
     m_fontSize = std::clamp(settings->value(QStringLiteral("fontSize"), m_fontSize).toInt(), kMinFontSize, kMaxFontSize);
@@ -710,7 +710,7 @@ void Backend::loadSettings() {
 
 void Backend::saveSettings() const {
     std::unique_ptr<QSettings> settings = m_settingsPath.isEmpty()
-                                              ? std::make_unique<QSettings>(QStringLiteral("omarchy"), QStringLiteral("cue"))
+                                              ? std::make_unique<QSettings>(QStringLiteral("omarchy"), QStringLiteral("omacue"))
                                               : std::make_unique<QSettings>(m_settingsPath, QSettings::IniFormat);
     settings->setValue(QStringLiteral("wpm"), m_wpm);
     settings->setValue(QStringLiteral("fontSize"), m_fontSize);
