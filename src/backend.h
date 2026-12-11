@@ -31,6 +31,7 @@ class Backend : public QObject {
     Q_PROPERTY(int marginLevel READ marginLevel NOTIFY marginLevelChanged)
     Q_PROPERTY(bool showGuide READ showGuide NOTIFY showGuideChanged)
     Q_PROPERTY(bool compactMode READ compactMode NOTIFY compactModeChanged)
+    Q_PROPERTY(bool hyprlandManaged READ hyprlandManaged CONSTANT)
     Q_PROPERTY(double sensitivity READ sensitivity NOTIFY sensitivityChanged)
     Q_PROPERTY(QString audioSource READ audioSource NOTIFY audioSourceChanged)
     Q_PROPERTY(QVariantList audioSources READ audioSources NOTIFY audioSourcesChanged)
@@ -59,6 +60,7 @@ public:
     int marginLevel() const { return m_marginLevel; }
     bool showGuide() const { return m_showGuide; }
     bool compactMode() const { return m_compactMode; }
+    bool hyprlandManaged() const;
     double sensitivity() const;
     QString audioSource() const;
     QVariantList audioSources() const { return m_audioSources; }

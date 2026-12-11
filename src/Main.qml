@@ -7,8 +7,8 @@ ApplicationWindow {
     id: win
     width: 960
     height: 680
-    minimumWidth: backend.compactMode ? 460 : 640
-    minimumHeight: backend.compactMode ? 180 : 460
+    minimumWidth: 460
+    minimumHeight: 180
     visible: true
     title: backend.fileName.length > 0
            ? (backend.dirty ? backend.fileName + " • Cue" : backend.fileName + " — Cue")
@@ -99,6 +99,10 @@ ApplicationWindow {
             prompterFlick.contentY = 0
         }
         function onCompactModeChanged() {
+            // On Hyprland, Backend manages floating/tiling geometry via hyprctl
+            // so QML does not fight the compositor and cause flutter.
+            if (backend.hyprlandManaged)
+                return
             if (backend.compactMode) {
                 win.savedNormalWidth = win.width
                 win.savedNormalHeight = win.height

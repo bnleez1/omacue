@@ -143,6 +143,11 @@ QString Backend::audioSource() const {
     return m_voiceFollower->audioSource();
 }
 
+bool Backend::hyprlandManaged() const {
+    return !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE")
+           && QGuiApplication::platformName() != QStringLiteral("offscreen");
+}
+
 void Backend::setAccentColor(const QColor &color) {
     if (!color.isValid() || m_accentColor == color)
         return;
@@ -518,9 +523,7 @@ void Backend::syncVoiceCapture() {
 }
 
 void Backend::applyHyprlandCompactMode(bool compact) {
-    if (qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
-        return;
-    if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+    if (!hyprlandManaged())
         return;
 
     const QString hyprctl = QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
@@ -530,16 +533,17 @@ void Backend::applyHyprlandCompactMode(bool compact) {
     if (!compact) {
         if (m_hyprAddress.isEmpty())
             return;
+        const QString winRef = QStringLiteral("address:%1").arg(m_hyprAddress);
         if (!m_savedHyprFloating) {
-            runHyprctlAsync({QStringLiteral("dispatch"), QStringLiteral("settiled"),
-                             QStringLiteral("address:%1").arg(m_hyprAddress)});
+            runHyprctlAsync({QStringLiteral("dispatch"),
+                             QStringLiteral("hl.dsp.window.float({ window = \"%1\", action = \"unset\" })").arg(winRef)});
         } else if (m_savedHyprSize.isValid()) {
             const QString batch = QStringLiteral(
-                "dispatch resizewindowpixel exact %1 %2,address:%3 ; "
-                "dispatch movewindowpixel exact %4 %5,address:%3")
+                "dispatch hl.dsp.window.resize({ window = \"%1\", x = %2, y = %3 }) ; "
+                "dispatch hl.dsp.window.move({ window = \"%1\", x = %4, y = %5 })")
+                .arg(winRef)
                 .arg(m_savedHyprSize.width())
                 .arg(m_savedHyprSize.height())
-                .arg(m_hyprAddress)
                 .arg(m_savedHyprPos.x())
                 .arg(m_savedHyprPos.y());
             runHyprctlAsync({QStringLiteral("--batch"), batch});
@@ -611,18 +615,21 @@ void Backend::applyHyprlandCompactMode(bool compact) {
                 }
             }
 
+            const QString winRef = QStringLiteral("address:%1").arg(addr);
             QString batch = QStringLiteral(
-                "dispatch setfloating address:%1 ; "
-                "dispatch resizewindowpixel exact %2 %3,address:%1")
-                .arg(addr)
+                "dispatch hl.dsp.window.float({ window = \"%1\", action = \"set\" }) ; "
+                "dispatch hl.dsp.window.resize({ window = \"%1\", x = %2, y = %3 })")
+                .arg(winRef)
                 .arg(kCompactW)
                 .arg(kCompactH);
             if (targetX >= 0 && targetY >= 0) {
-                batch += QStringLiteral(" ; dispatch movewindowpixel exact %1 %2,address:%3")
+                batch += QStringLiteral(" ; dispatch hl.dsp.window.move({ window = \"%1\", x = %2, y = %3 })")
+                             .arg(winRef)
                              .arg(targetX)
-                             .arg(targetY)
-                             .arg(addr);
+                             .arg(targetY);
             }
+            batch += QStringLiteral(" ; dispatch hl.dsp.window.alter_zorder({ window = \"%1\", mode = \"top\" })")
+                         .arg(winRef);
             runHyprctlAsync({QStringLiteral("--batch"), batch});
         });
         monProc->start(hyprctl, {QStringLiteral("-j"), QStringLiteral("monitors")}, QIODevice::ReadOnly);
