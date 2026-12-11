@@ -3,8 +3,13 @@
 #include "portalfilepicker.h"
 #include "voicefollower.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -191,6 +196,7 @@ void Backend::toggleGuide() {
 void Backend::toggleCompactMode() {
     m_compactMode = !m_compactMode;
     emit compactModeChanged();
+    applyHyprlandCompactMode(m_compactMode);
 }
 
 void Backend::cycleMargins() {
@@ -509,6 +515,129 @@ void Backend::syncVoiceCapture() {
         m_voiceFollower->start();
     else
         m_voiceFollower->stop();
+}
+
+void Backend::applyHyprlandCompactMode(bool compact) {
+    if (qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
+        return;
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+        return;
+
+    const QString hyprctl = QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
+    if (hyprctl.isEmpty())
+        return;
+
+    if (!compact) {
+        if (m_hyprAddress.isEmpty())
+            return;
+        if (!m_savedHyprFloating) {
+            runHyprctlAsync({QStringLiteral("dispatch"), QStringLiteral("settiled"),
+                             QStringLiteral("address:%1").arg(m_hyprAddress)});
+        } else if (m_savedHyprSize.isValid()) {
+            const QString batch = QStringLiteral(
+                "dispatch resizewindowpixel exact %1 %2,address:%3 ; "
+                "dispatch movewindowpixel exact %4 %5,address:%3")
+                .arg(m_savedHyprSize.width())
+                .arg(m_savedHyprSize.height())
+                .arg(m_hyprAddress)
+                .arg(m_savedHyprPos.x())
+                .arg(m_savedHyprPos.y());
+            runHyprctlAsync({QStringLiteral("--batch"), batch});
+        }
+        return;
+    }
+
+    // Query Hyprland for our own window (matched by PID) so we can float,
+    // resize, and place it top-center beneath the webcam.
+    auto *clientsProc = new QProcess(this);
+    connect(clientsProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, clientsProc, hyprctl](int exitCode, QProcess::ExitStatus exitStatus) {
+        const QByteArray raw = clientsProc->readAllStandardOutput();
+        clientsProc->deleteLater();
+        if (exitStatus != QProcess::NormalExit || exitCode != 0 || !m_compactMode)
+            return;
+
+        const qint64 myPid = QCoreApplication::applicationPid();
+        const QJsonArray clients = QJsonDocument::fromJson(raw).array();
+        QString addr;
+        int monitorId = -1;
+        for (const QJsonValue &val : clients) {
+            const QJsonObject obj = val.toObject();
+            if (obj.value(QStringLiteral("pid")).toInteger() == myPid) {
+                addr = obj.value(QStringLiteral("address")).toString();
+                m_savedHyprFloating = obj.value(QStringLiteral("floating")).toBool();
+                const QJsonArray at = obj.value(QStringLiteral("at")).toArray();
+                const QJsonArray sz = obj.value(QStringLiteral("size")).toArray();
+                if (at.size() == 2)
+                    m_savedHyprPos = QPoint(at[0].toInt(), at[1].toInt());
+                if (sz.size() == 2)
+                    m_savedHyprSize = QSize(sz[0].toInt(), sz[1].toInt());
+                monitorId = obj.value(QStringLiteral("monitor")).toInt(-1);
+                break;
+            }
+        }
+        if (addr.isEmpty())
+            return;
+        m_hyprAddress = addr;
+
+        auto *monProc = new QProcess(this);
+        connect(monProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                this, [this, monProc, addr, monitorId](int monCode, QProcess::ExitStatus monStatus) {
+            const QByteArray monRaw = monProc->readAllStandardOutput();
+            monProc->deleteLater();
+            if (!m_compactMode)
+                return;
+
+            constexpr int kCompactW = 680;
+            constexpr int kCompactH = 240;
+            int targetX = -1;
+            int targetY = -1;
+
+            if (monStatus == QProcess::NormalExit && monCode == 0) {
+                const QJsonArray monitors = QJsonDocument::fromJson(monRaw).array();
+                for (const QJsonValue &val : monitors) {
+                    const QJsonObject mon = val.toObject();
+                    if (mon.value(QStringLiteral("id")).toInt(-2) == monitorId) {
+                        const double scale = std::max(0.5, mon.value(QStringLiteral("scale")).toDouble(1.0));
+                        const int logicalW = static_cast<int>(std::round(mon.value(QStringLiteral("width")).toInt(1920) / scale));
+                        const int monX = mon.value(QStringLiteral("x")).toInt(0);
+                        const int monY = mon.value(QStringLiteral("y")).toInt(0);
+                        const QJsonArray reserved = mon.value(QStringLiteral("reserved")).toArray();
+                        const int topReserved = reserved.size() >= 2 ? reserved[1].toInt(0) : 0;
+                        targetX = monX + std::max(0, (logicalW - kCompactW) / 2);
+                        targetY = monY + topReserved + 12;
+                        break;
+                    }
+                }
+            }
+
+            QString batch = QStringLiteral(
+                "dispatch setfloating address:%1 ; "
+                "dispatch resizewindowpixel exact %2 %3,address:%1")
+                .arg(addr)
+                .arg(kCompactW)
+                .arg(kCompactH);
+            if (targetX >= 0 && targetY >= 0) {
+                batch += QStringLiteral(" ; dispatch movewindowpixel exact %1 %2,address:%3")
+                             .arg(targetX)
+                             .arg(targetY)
+                             .arg(addr);
+            }
+            runHyprctlAsync({QStringLiteral("--batch"), batch});
+        });
+        monProc->start(hyprctl, {QStringLiteral("-j"), QStringLiteral("monitors")}, QIODevice::ReadOnly);
+    });
+    clientsProc->start(hyprctl, {QStringLiteral("-j"), QStringLiteral("clients")}, QIODevice::ReadOnly);
+}
+
+void Backend::runHyprctlAsync(const QStringList &args) {
+    const QString hyprctl = QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
+    if (hyprctl.isEmpty())
+        return;
+    auto *proc = new QProcess(this);
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            proc, &QObject::deleteLater);
+    proc->start(hyprctl, args, QIODevice::ReadOnly);
 }
 
 void Backend::loadSettings() {

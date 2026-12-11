@@ -2,7 +2,9 @@
 
 #include <QColor>
 #include <QObject>
+#include <QPoint>
 #include <QProcess>
+#include <QSize>
 #include <QString>
 #include <QVariantList>
 
@@ -126,6 +128,8 @@ private:
     void setError(const QString &message);
     void updateRenderedHtml();
     void syncVoiceCapture();
+    void applyHyprlandCompactMode(bool compact);
+    void runHyprctlAsync(const QStringList &args);
     void loadSettings();
     void saveSettings() const;
 
@@ -134,6 +138,11 @@ private:
     QProcess *m_sourceProbe = nullptr;
     QString m_settingsPath;
     QColor m_accentColor = QColor(QStringLiteral("#FFD60A"));
+
+    QString m_hyprAddress;
+    bool m_savedHyprFloating = false;
+    QPoint m_savedHyprPos;
+    QSize m_savedHyprSize;
 
     QString m_script;
     QString m_savedScript;
